@@ -19,21 +19,18 @@ import java.util.function.IntConsumer;
  * {@link GameContext} implementation for the State machine.
  */
 public final class GameEngine implements GameContext {
-    public static final long GOLDEN_SPAWN_MS = 10_000L;
-    public static final long POWERUP_SPAWN_MS = 12_000L;
-    public static final long ROTTEN_SPAWN_MS = 15_000L;
     public static final long GRACE_DURATION_MS = 1_000L;
 
     private final List<WorldFactory> factories;
-    private final Random random;
     private final CollisionResolver collisionResolver = new CollisionResolver();
-    private final Spawner spawner;
+    private final ItemSpawnManager itemSpawns;
     private final ScoreBoard scoreBoard;
     private final ActiveEffects effects = new ActiveEffects();
     private final boolean demoMode;
     private final IntConsumer bestScoreSaver;
     private final Consumer<String> eventLogger;
     private final List<Apple> apples = new ArrayList<>();
+    private final Snake snake = new Snake();
 
     private GameState state;
     private int worldIndex;
@@ -42,26 +39,23 @@ public final class GameEngine implements GameContext {
     private MissionGroup currentMissions;
     private MissionGroup campaignMissions = new MissionGroup("Campaign");
     private Theme theme;
-    private final Snake snake = new Snake();
     private SnakeStage stage = new HatchlingStage();
     private SnakeStage checkpointStage = new HatchlingStage();
     private SnakeAbilities abilities;
     private int currentTickDelayMs;
     private PowerUp powerUp;
     private boolean waitingForStart = true;
-    private long gameClockMs, goldenTimerMs, rottenTimerMs, powerUpTimerMs, graceRemainingMs;
+    private long gameClockMs, graceRemainingMs;
     private int lastWorldCompletedCount, lastWorldTotalCount;
 
     public GameEngine(List<WorldFactory> factories, Random random, int initialBestScore, boolean demoMode) {
         this(factories, random, initialBestScore, demoMode, ignored -> {}, ignored -> {});
     }
-
     public GameEngine(List<WorldFactory> factories, Random random, int initialBestScore, boolean demoMode,
             IntConsumer bestScoreSaver, Consumer<String> eventLogger) {
         if (factories == null || factories.isEmpty()) throw new IllegalArgumentException("Need >= 1 WorldFactory");
         this.factories = List.copyOf(factories);
-        this.random = Objects.requireNonNull(random, "random");
-        this.spawner = new Spawner(random);
+        this.itemSpawns = new ItemSpawnManager(Objects.requireNonNull(random, "random"));
         this.scoreBoard = new ScoreBoard(initialBestScore);
         this.demoMode = demoMode;
         this.bestScoreSaver = bestScoreSaver;
@@ -79,24 +73,15 @@ public final class GameEngine implements GameContext {
         nextState.onEnter(this);
     }
     @Override public void startNewCampaign() {
-        scoreBoard.resetRun();
-        stage = new HatchlingStage();
-        campaignMissions = new MissionGroup("Campaign");
+        scoreBoard.resetRun(); stage = new HatchlingStage(); campaignMissions = new MissionGroup("Campaign");
         loadWorld(0, true);
     }
     @Override public void advanceToNextWorldOrVictory() {
-        if (worldIndex + 1 < factories.size()) {
-            loadWorld(worldIndex + 1, true);
-            transitionTo(new PlayingState());
-        } else {
-            saveBestIfNeeded();
-            transitionTo(new VictoryState());
-        }
+        if (worldIndex + 1 < factories.size()) { loadWorld(worldIndex + 1, true); transitionTo(new PlayingState()); }
+        else { saveBestIfNeeded(); transitionTo(new VictoryState()); }
     }
     @Override public void restartCurrentWorld() {
-        scoreBoard.restoreCheckpoint();
-        stage = checkpointStage;
-        loadWorld(worldIndex, false);
+        scoreBoard.restoreCheckpoint(); stage = checkpointStage; loadWorld(worldIndex, false);
     }
     @Override public void queueDirection(Direction direction) {
         if (waitingForStart) {
@@ -108,6 +93,7 @@ public final class GameEngine implements GameContext {
         }
         snake.queueDirection(direction);
     }
+
     @Override public void handleDemoCommand(InputCommand cmd) {
         if (!demoMode) return;
         switch (cmd) {
@@ -142,9 +128,10 @@ public final class GameEngine implements GameContext {
         apples.clear();
         powerUp = null;
         waitingForStart = true;
-        gameClockMs = goldenTimerMs = rottenTimerMs = powerUpTimerMs = graceRemainingMs = 0L;
+        gameClockMs = graceRemainingMs = 0L;
+        itemSpawns.resetTimers();
         recomputeAbilities();
-        spawnApple(AppleType.RED);
+        itemSpawns.spawnApple(AppleType.RED, currentFactory, layout, snake, apples, powerUp);
         publishEvents(List.of(new GameEvent.LengthChanged(snake.length()), new GameEvent.StageChanged(stage.name())));
         eventLogger.accept("Factory selected: " + currentFactory.worldName());
     }
@@ -183,11 +170,10 @@ public final class GameEngine implements GameContext {
             consumeItemsAt(snake.head(), events);                                             // 9. Consume items
         }
         long dt = currentTickDelayMs;                                                         // 10. Advance clock & expire
-        gameClockMs += dt; goldenTimerMs += dt; rottenTimerMs += dt; powerUpTimerMs += dt;
+        gameClockMs += dt;
         graceRemainingMs = Math.max(0, graceRemainingMs - dt);
         effects.advance(dt);
-        apples.removeIf(a -> { a.advance(dt); return a.isExpired(); });
-        if (powerUp != null) { powerUp.advance(dt); if (powerUp.isExpired()) powerUp = null; }
+        powerUp = itemSpawns.advanceAndExpire(dt, apples, powerUp);
         events.add(new GameEvent.TimeElapsed(dt));
         publishEvents(events);                                                                // 11. Publish events
         SnakeStage nextStage = stage.next(scoreBoard.growthPoints());                         // 12. Check evolution
@@ -195,7 +181,7 @@ public final class GameEngine implements GameContext {
             stage = nextStage; eventLogger.accept("Evolution -> " + stage.name());
             publishEvents(List.of(new GameEvent.StageChanged(stage.name())));
         }
-        spawnDueItems();                                                                      // 13. Spawn due items
+        powerUp = itemSpawns.spawnDueItems(currentFactory, layout, snake, apples, powerUp);   // 13. Spawn due items
         if (currentMissions.isComplete()) {                                                   // 14. World Complete
             lastWorldCompletedCount = currentMissions.completedCount();
             lastWorldTotalCount = currentMissions.totalCount();
@@ -235,22 +221,6 @@ public final class GameEngine implements GameContext {
         if (reward > 0) { scoreBoard.addPoints(reward); saveBestIfNeeded(); eventLogger.accept("Mission reward +" + reward); }
     }
 
-    private void spawnDueItems() {
-        if (apples.stream().noneMatch(a -> a.type() == AppleType.RED)) spawnApple(AppleType.RED);
-        if (goldenTimerMs >= GOLDEN_SPAWN_MS) { goldenTimerMs -= GOLDEN_SPAWN_MS;
-            if (apples.stream().noneMatch(a -> a.type() == AppleType.GOLDEN)) spawnApple(AppleType.GOLDEN); }
-        if (rottenTimerMs >= ROTTEN_SPAWN_MS) { rottenTimerMs -= ROTTEN_SPAWN_MS;
-            if (apples.stream().noneMatch(a -> a.type() == AppleType.ROTTEN)) spawnApple(AppleType.ROTTEN); }
-        if (powerUpTimerMs >= POWERUP_SPAWN_MS) { powerUpTimerMs -= POWERUP_SPAWN_MS;
-            if (powerUp == null) spawner.findFreeCell(layout, snake, apples, null).ifPresent(c -> {
-                PowerUpType[] types = PowerUpType.values();
-                powerUp = currentFactory.createPowerUp(types[random.nextInt(types.length)], c); }); }
-    }
-
-    private void spawnApple(AppleType type) {
-        spawner.findFreeCell(layout, snake, apples, powerUp)
-                .ifPresent(c -> apples.add(currentFactory.createApple(type, c)));
-    }
     private void recomputeAbilities() {
         abilities = effects.buildChain(currentFactory.baseTickMs(), stage);
         currentTickDelayMs = abilities.tickDelayMs();
@@ -259,27 +229,17 @@ public final class GameEngine implements GameContext {
 
     public ScreenId screen() { return state.screen(); }
     public String worldName() { return currentFactory.worldName(); }
-    public int worldIndex() { return worldIndex; }
-    public int totalWorlds() { return factories.size(); }
-    public LevelLayout layout() { return layout; }
-    public Theme theme() { return theme; }
-    public Snake snake() { return snake; }
-    public SnakeStage stage() { return stage; }
-    public SnakeAbilities abilities() { return abilities; }
-    public ActiveEffects activeEffects() { return effects; }
-    public ScoreBoard scoreBoard() { return scoreBoard; }
-    public MissionGroup currentMissions() { return currentMissions; }
-    public MissionGroup campaignMissions() { return campaignMissions; }
+    public int worldIndex() { return worldIndex; } public int totalWorlds() { return factories.size(); }
+    public LevelLayout layout() { return layout; } public Theme theme() { return theme; }
+    public Snake snake() { return snake; } public SnakeStage stage() { return stage; }
+    public SnakeAbilities abilities() { return abilities; } public ActiveEffects activeEffects() { return effects; }
+    public ScoreBoard scoreBoard() { return scoreBoard; } public PowerUp powerUp() { return powerUp; }
+    public MissionGroup currentMissions() { return currentMissions; } public MissionGroup campaignMissions() { return campaignMissions; }
     public List<Apple> apples() { return Collections.unmodifiableList(apples); }
-    public PowerUp powerUp() { return powerUp; }
-    public int tickDelayMs() { return currentTickDelayMs; }
-    public long gameClockMs() { return gameClockMs; }
-    public long graceRemainingMs() { return graceRemainingMs; }
-    public boolean isWaitingForStart() { return waitingForStart; }
+    public int tickDelayMs() { return currentTickDelayMs; } public long gameClockMs() { return gameClockMs; }
+    public long graceRemainingMs() { return graceRemainingMs; } public boolean isWaitingForStart() { return waitingForStart; }
     public boolean isDemoMode() { return demoMode; }
-    public int lastWorldCompletedCount() { return lastWorldCompletedCount; }
-    public int lastWorldTotalCount() { return lastWorldTotalCount; }
-    public void placeAppleForTest(Apple apple) { apples.add(apple); }
-    public void placePowerUpForTest(PowerUp p) { powerUp = p; }
+    public int lastWorldCompletedCount() { return lastWorldCompletedCount; } public int lastWorldTotalCount() { return lastWorldTotalCount; }
+    public void placeAppleForTest(Apple a) { apples.add(a); } public void placePowerUpForTest(PowerUp p) { powerUp = p; }
     public void clearApplesForTest() { apples.clear(); }
 }
