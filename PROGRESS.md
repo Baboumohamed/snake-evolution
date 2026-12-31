@@ -13,7 +13,7 @@ Academic Year: 2026–2027
 - [x] **Phase 4:** Abstract Factory (`snake.factory`).
 - [x] **Phase 5:** Composite missions (`snake.mission`: `MissionComponent`, `Mission`, `MissionGroup`), wired into all three factories.
 - [x] **Phase 6:** Decorator power-ups (`snake.decorator`) + `GameEngine` (exact 14-step tick, real `GameContext`, pause/transition/mission/restart/shield-grace tests verified against real `GameEngine`).
-- [ ] **Phase 7:** Swing interface (`snake.ui`).
+- [x] **Phase 7:** Swing interface (`snake.ui`) and `Main.java` with `--demo` support.
 - [ ] **Phase 8:** Console mode, logging, high score.
 - [ ] **Phase 9:** Full tests and 100-game simulation, balancing.
 - [ ] **Phase 10:** Documentation and final cleanup.
