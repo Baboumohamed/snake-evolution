@@ -1,98 +1,23 @@
 # Snake Evolution
 
-A Java 17 arcade game built with **zero external libraries** (Swing/Java2D + `java.util.logging`) for the **Design Patterns** course (ING-INF, academic year 2026–2027).
+A Java 17 arcade game built with zero external libraries (Swing/Java2D and `java.util.logging`) showcasing four GoF design patterns for the Design Patterns course (ING-INF, 2026–2027).
 
-## Team
-- **Mohamed Babbou**
-- **Oussema Mejri**
-- **Class:** ING-INF C
+## Screenshots
 
----
+No screenshot files are currently present in `docs/images/`. Capture and place images there (for example: main menu, Garden, Desert, Ice, Dragon stage) to display a main screenshot and gallery here.
 
-## Game Rules
+## Features
 
-- **Board:** 30 × 20 grid (cell size `30 px`). Snake starts each world at `(5,10), (4,10), (3,10)` facing right, waiting for the first direction key.
-- **Movement:** No direct reversal; bounded two-turn input queue. Entering the cell vacated by the tail is legal unless growing on that tick. Growth applies 1 segment per tick.
-- **Apples:**
-  - **Red:** `+10` pts, grow 1, `+1` growth point (1 always on board).
-  - **Golden:** `+30` pts, grow 1, `+3` growth points (every `10 s`, world-specific lifetime).
-  - **Rotten:** `−10` pts, shrink 2, `0` growth points (every `15 s`, lives `8 s`). Score never drops below `0`; length never drops below `3`.
-- **Evolution Stages:**
-  | Stage | Growth Points | Point Multiplier | Ability |
-  |---|---:|---:|---|
-  | Hatchling | 0 | ×1.0 | None |
-  | Viper | 6 | ×1.5 | Better score |
-  | Python | 18 | ×1.5 | Can smash crates (length ≥ 5, costs 2 tail segments) |
-  | Dragon | 35 | ×2.0 | Smash crates + wrap through board borders |
-- **Power-ups** (1 on board at a time, spawns every `12 s`, stays `8 s`; re-pickup refreshes duration):
-  - **Speed Boost** (`6 s`): tick delay × 0.7, `+5` bonus on positive apples
-  - **Slow Time** (`6 s`): tick delay × 1.4
-  - **Shield** (until used): absorbs 1 fatal collision + `1 s` grace period (cancelled turn discarded, facing unchanged)
-  - **Ghost** (`5 s`): passes through own body, rocks, and crates (not the border)
-  - **Score Doubler** (`8 s`): positive apple points × 2
-- **Worlds & Missions** (`+50` unmultiplied reward per completed mission; restarting a world restores the world-start checkpoint):
-  - **World 1 — Garden** (`160 ms`, golden `8 s`): 4 crates. Missions: eat 8 apples, reach length 10.
-  - **World 2 — Desert** (`140 ms`, golden `6 s`): rock walls + 4 crates. Missions: eat 12 apples, eat 3 golden apples, survive 60 s.
-  - **World 3 — Ice** (`120 ms`, golden `5 s`): four 2×2 pillars, split wall + 4 crates. Missions: eat 15 apples, collect 3 power-ups, smash 2 crates, reach Dragon stage.
+- **Two frontends, one engine:** Java2D Swing window (`900 × 600` board + HUD) and turn-by-turn console mode (`--console`) sharing `GameEngine` with zero Swing/AWT imports outside `snake.ui`.
+- **Three worlds & missions:** Garden, Desert, and Ice with distinct layouts, tick speeds, golden apple lifetimes, color palettes, and mission checklists (`+50` reward per mission).
+- **Evolution & abilities:** Grow from Hatchling to Dragon with crate smashing and border wrapping, plus five composable power-ups with game-time timers.
+- **Demo mode (`--demo`):** Instant world/stage jumps for demonstrations; never overwrites `highscore.txt`.
+- **Logging & persistence:** Significant events logged to `logs/game.log` via `java.util.logging` (no per-tick spam); best score safely persisted to `highscore.txt`.
+- **Pure Java 17:** Zero external dependencies, no Singleton, no mutable static state, single injected `Random`.
 
----
+## Quick Start
 
-## Controls
-
-### Swing Mode
-- **Move:** Arrow keys, `WASD`, or `ZQSD` (AZERTY)
-- **Start / Next world:** `Enter`
-- **Pause / Resume:** `P` or `Esc`
-- **Retry world (Game Over):** `R`
-- **Menu (Game Over / Victory):** `M`
-- **Demo shortcuts (`--demo` only):** `1`–`3` jump to worlds 1–3; `F1`–`F4` jump to Hatchling/Viper/Python/Dragon (sets growth points to `0/6/18/35`; best score is **never** saved in demo mode).
-
-### Console Mode (`--console`)
-- One input line = one tick: `w`, `a`, `s`, `d` (move + tick), empty line (continue straight / start from menu), `p` (pause/resume), `c` or `enter` (confirm), `r` (retry world), `m` (menu), `q` (quit).
-- Leading UTF-8 BOM is stripped automatically. With `--demo`, `1`–`3` and `f1`–`f4` also work.
-
----
-
-## The Four Design Patterns
-
-| Pattern | Package | Role |
-|---|---|---|
-| **State** | `snake.state.game`, `snake.state.stage` | Game flow screens (6 states) & evolution forms (4 stages) |
-| **Composite** | `snake.mission` | Uniform tree of `Mission` leaves and `MissionGroup` composites (no `instanceof`) |
-| **Abstract Factory** | `snake.factory` | Consistent world families (`GardenFactory`, `DesertFactory`, `IceFactory`) |
-| **Decorator** | `snake.decorator` | Composable temporary power-ups rebuilt in fixed enum order |
-
-See [docs/PATTERNS.md](docs/PATTERNS.md), [docs/UML.md](docs/UML.md), and [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) for full details.
-
----
-
-## Project Structure
-
-```text
-src/snake/
-  Main.java
-  model/        Cell, Direction, Snake, Apple, AppleType, PowerUp, PowerUpType,
-                Obstacle, ObstacleType, LevelLayout, Theme, GameEvent, InputCommand
-  state/game/   GameState, GameContext, ScreenId, MenuState, PlayingState,
-                PausedState, WorldCompleteState, GameOverState, VictoryState
-  state/stage/  SnakeStage, HatchlingStage, ViperStage, PythonStage, DragonStage
-  mission/      MissionComponent, Mission, MissionGroup
-  factory/      WorldFactory, GardenFactory, DesertFactory, IceFactory
-  decorator/    SnakeAbilities, BaseAbilities, AbilityDecorator, SpeedDecorator,
-                SlowDecorator, ShieldDecorator, GhostDecorator, ScoreDoublerDecorator,
-                ActiveEffects
-  engine/       GameEngine, ItemSpawnManager, CollisionResolver, Spawner,
-                ScoreBoard, HighScoreStore
-  logging/      GameLog
-  ui/           GameFrame, BoardPanel, HudPanel, SnakeRenderer, KeyMapper
-  console/      ConsoleGame
-test/           SnakeTests.java
-docs/           PATTERNS.md, UML.md, VIDEO_SCRIPT.md
-```
-
----
-
-## Compile & Run
+**Requirements:** Java 17 or newer (`javac` and `java`). No build tool or external libraries needed.
 
 ### Windows Command Prompt (CMD)
 ```cmd
@@ -100,13 +25,13 @@ dir /s /b src\*.java test\*.java > sources.txt
 javac -Xlint:all -d bin @sources.txt
 del sources.txt
 
-:: Run tests & 100-game simulation
+:: Run tests and 100-game simulation
 java -cp bin SnakeTests
 
 :: Run Swing UI
 java -cp bin snake.Main
 
-:: Run Swing UI with demo shortcuts (does not save best score)
+:: Run Swing UI with demo shortcuts
 java -cp bin snake.Main --demo
 
 :: Run console mode
@@ -119,23 +44,130 @@ find src test -name "*.java" > sources.txt
 javac -Xlint:all -d bin @sources.txt
 rm sources.txt
 
-# Run tests & 100-game simulation
+# Run tests and 100-game simulation
 java -cp bin SnakeTests
 
 # Run Swing UI
 java -cp bin snake.Main
 
-# Run Swing UI with demo shortcuts (does not save best score)
+# Run Swing UI with demo shortcuts
 java -cp bin snake.Main --demo
 
 # Run console mode
 java -cp bin snake.Main --console
 ```
 
----
+*(Fresh-clone compile and test verified on Windows CMD; bash commands were not run because `/bin/bash` is unavailable on this machine.)*
 
-## Testing Notes
-`test/SnakeTests.java` runs **42 tests** with zero external dependencies (exit code `0` on pass, `1` on failure), covering movement rules, collisions, state transitions, evolution thresholds/skips, factories, missions, decorators, shield grace period, `HighScoreStore` (with temp files), `GameLog` event verification, a scripted full-campaign Victory test, and a 100-game seeded simulation (≤ 5,000 ticks/game).
+## Controls
 
-- **Full Victory test (`fullNormalRulesCampaignReachesVictory`):** Runs with `demoMode = false` and completes all 9 missions to reach `VICTORY`, but places apples/power-ups on the board through test helper methods to avoid waiting on RNG.
-- **100-game simulation (`hundredSeededGamesSimulation`):** Uses a greedy Manhattan autopilot that passed every invariant with zero exceptions (`Garden=100, Desert=99, Ice=13`; `Hatchling=100, Viper=100, Python=43, Dragon=15`; `GameOver=20, TickLimit=80, Victory=0`). Because the simple autopilot does not seek golden apples or crates, it did not reach `Victory`.
+| Mode | Action | Keys / Commands |
+|---|---|---|
+| **Swing** | Move | Arrow keys, `WASD`, or `ZQSD` (AZERTY) |
+| **Swing** | Start / Next world | `Enter` |
+| **Swing** | Pause / Resume | `P` or `Esc` |
+| **Swing** | Retry world (Game Over) | `R` |
+| **Swing** | Return to menu (Game Over / Victory) | `M` |
+| **Console (`--console`)** | Move + advance 1 tick | `w`, `a`, `s`, `d` |
+| **Console (`--console`)** | Continue straight / Start from menu | Empty line (`Enter`) |
+| **Console (`--console`)** | Pause / Confirm / Retry / Menu / Quit | `p` / `c` or `enter` / `r` / `m` / `q` |
+| **Demo (`--demo`)** | Jump to world 1–3 | `1`, `2`, `3` |
+| **Demo (`--demo`)** | Jump to stage (sets GP to `0/6/18/35`) | `F1`–`F4` (`f1`–`f4` in console) |
+
+## Gameplay
+
+### Apples
+| Apple | Base Points | Effect | Growth Points | Spawn Rule |
+|---|---:|---|---:|---|
+| Red | `+10` | Grow 1 | `+1` | 1 always on board |
+| Golden | `+30` | Grow 1 | `+3` | Every `10 s`, world-specific lifetime |
+| Rotten | `−10` | Shrink 2 | `0` | Every `15 s`, lives `8 s` |
+
+Length never drops below `3`; score never drops below `0`.
+
+### Evolution Stages
+| Stage | From GP | Multiplier | New Ability |
+|---|---:|---:|---|
+| Hatchling | 0 | ×1.0 | — |
+| Viper | 6 | ×1.5 | Better score |
+| Python | 18 | ×1.5 | Smash crates (length ≥ 5, costs 2 tail segments) |
+| Dragon | 35 | ×2.0 | Smash crates + wrap through board borders |
+
+### Power-ups
+| Power-up | Duration | Effect |
+|---|---|---|
+| Speed Boost | `6 s` | Tick delay × 0.7, `+5` bonus on positive apples |
+| Slow Time | `6 s` | Tick delay × 1.4 |
+| Shield | Until used | Absorbs 1 fatal collision + `1 s` grace period |
+| Ghost | `5 s` | Pass through own body, rocks, and crates (not borders) |
+| Score Doubler | `8 s` | Positive apple points × 2 |
+
+One power-up may be on the board at a time (spawns every `12 s`, stays `8 s`). Re-picking refreshes duration without stacking.
+
+### Worlds
+| World | Tick | Golden Lifetime | Obstacles | Missions (`+50` each) |
+|---|---:|---:|---|---|
+| Garden | `160 ms` | `8 s` | 4 crates | Eat 8 apples, reach length 10 |
+| Desert | `140 ms` | `6 s` | 2 rock walls, 4 crates | Eat 12 apples, eat 3 golden apples, survive 60 s |
+| Ice | `120 ms` | `5 s` | 4 pillars (2×2), split wall, 4 crates | Eat 15 apples, collect 3 power-ups, smash 2 crates, reach Dragon |
+
+## Design Patterns
+
+| Pattern | Problem Solved | Package | Key Classes |
+|---|---|---|---|
+| **State** | Encapsulate screen flow and snake evolution rules without scattered flag switches | `snake.state.game`, `snake.state.stage` | `GameState`, `MenuState`, `PlayingState`, `PausedState`, `SnakeStage`, `HatchlingStage`, `DragonStage` |
+| **Composite** | Track and render single missions, world checklists, and the campaign uniformly without `instanceof` | `snake.mission` | `MissionComponent`, `Mission`, `MissionGroup` |
+| **Abstract Factory** | Build matching world layouts, items, missions, and RGB themes without changing the engine | `snake.factory` | `WorldFactory`, `GardenFactory`, `DesertFactory`, `IceFactory` |
+| **Decorator** | Combine 5 temporary power-ups cleanly without subclass explosion or pickup-order bugs | `snake.decorator` | `SnakeAbilities`, `BaseAbilities`, `AbilityDecorator`, `ActiveEffects`, 5 concrete decorators |
+
+Detailed explanations, trade-offs, and worked extensions: [docs/PATTERNS.md](docs/PATTERNS.md) · Diagrams: [docs/UML.md](docs/UML.md) · Presentation outline: [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md).
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    UI["snake.ui (Swing)"] --> Engine["snake.engine (GameEngine)"]
+    CLI["snake.console (ConsoleGame)"] --> Engine
+    Main["snake.Main"] --> Engine
+    Engine --> GameState["snake.state.game"]
+    Engine --> Stage["snake.state.stage"]
+    Engine --> Factory["snake.factory"]
+    Engine --> Mission["snake.mission"]
+    Engine --> Decorator["snake.decorator"]
+    Engine --> Spawn["ItemSpawnManager / Spawner"]
+    Engine --> Log["snake.logging / HighScoreStore"]
+```
+
+## Project Structure
+
+```text
+src/snake/
+  Main.java
+  model/        Cell, Direction, Snake, Apple, AppleType, PowerUp, PowerUpType,
+                Obstacle, ObstacleType, LevelLayout, Theme, GameEvent, InputCommand
+  state/game/   GameState, GameContext, ScreenId, 6 concrete states
+  state/stage/  SnakeStage, HatchlingStage, ViperStage, PythonStage, DragonStage
+  mission/      MissionComponent, Mission, MissionGroup
+  factory/      WorldFactory, GardenFactory, DesertFactory, IceFactory
+  decorator/    SnakeAbilities, BaseAbilities, AbilityDecorator, ActiveEffects, 5 decorators
+  engine/       GameEngine, ItemSpawnManager, CollisionResolver, Spawner,
+                ScoreBoard, HighScoreStore
+  logging/      GameLog
+  ui/           GameFrame, BoardPanel, HudPanel, SnakeRenderer, KeyMapper
+  console/      ConsoleGame
+test/           SnakeTests.java
+docs/           PATTERNS.md, UML.md, VIDEO_SCRIPT.md
+```
+
+## Testing
+
+`test/SnakeTests.java` runs **42 dependency-free tests** (exits `0` on pass, `1` on failure) covering movement/queue rules, collisions, crate smashing, border wrap, evolution thresholds and skips, factories, missions, decorators, shield grace period, real `GameEngine` pause/transitions/restart, `HighScoreStore` temp-file cases, `GameLog` event verification, a scripted full-campaign Victory test, and a 100-game seeded simulation (≤ 5,000 ticks/game).
+
+- **Full Victory test (`fullNormalRulesCampaignReachesVictory`):** Runs with `demoMode = false` and completes all 9 missions to reach `VICTORY`, **placing apples and power-ups by hand through test helpers** rather than waiting for random spawns.
+- **100-game simulation (`hundredSeededGamesSimulation`):** Runs a simple greedy Manhattan autopilot checking length ≥ 3, score ≥ 0, free-cell item placement, and zero exceptions after every tick (`Garden=100, Desert=99, Ice=13`; `Hatchling=100, Viper=100, Python=43, Dragon=15`; `GameOver=20, TickLimit=80, Victory=0`). Because the autopilot does not target golden apples or crates, it never reached `Victory`.
+
+## Team
+
+- **Mohamed Babbou**
+- **Oussema Mejri**
+- **Class:** ING-INF C — Academic year 2026–2027
