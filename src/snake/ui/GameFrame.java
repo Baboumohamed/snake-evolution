@@ -14,6 +14,7 @@ import java.awt.BorderLayout;
  * on the event-dispatch thread.
  */
 public final class GameFrame extends JFrame {
+    private static final long serialVersionUID = 1L;
     private final GameEngine engine;
     private final BoardPanel boardPanel;
     private final HudPanel topHud;

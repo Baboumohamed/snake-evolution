@@ -16,6 +16,7 @@ import java.util.Map;
  * with zero {@code instanceof} checks.
  */
 public final class HudPanel extends JPanel {
+    private static final long serialVersionUID = 1L;
     public static final int TOP_HEIGHT = 80;
     public static final int SIDE_WIDTH = 260;
 

@@ -13,6 +13,7 @@ import java.awt.geom.Ellipse2D;
  * visual animations (eat pop, evolution banner, mission toast), and screen overlays.
  */
 public final class BoardPanel extends JPanel {
+    private static final long serialVersionUID = 1L;
     public static final int CELL_SIZE = 30;
     public static final int BOARD_WIDTH = LevelLayout.DEFAULT_WIDTH * CELL_SIZE;
     public static final int BOARD_HEIGHT = LevelLayout.DEFAULT_HEIGHT * CELL_SIZE;
