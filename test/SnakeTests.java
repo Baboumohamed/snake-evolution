@@ -7,12 +7,27 @@ import snake.model.Apple;
 import snake.model.AppleType;
 import snake.model.Cell;
 import snake.model.Direction;
+import snake.model.InputCommand;
 import snake.model.LevelLayout;
 import snake.model.Obstacle;
 import snake.model.ObstacleType;
 import snake.model.PowerUp;
 import snake.model.PowerUpType;
 import snake.model.Snake;
+import snake.state.game.GameContext;
+import snake.state.game.GameOverState;
+import snake.state.game.GameState;
+import snake.state.game.MenuState;
+import snake.state.game.PausedState;
+import snake.state.game.PlayingState;
+import snake.state.game.ScreenId;
+import snake.state.game.VictoryState;
+import snake.state.game.WorldCompleteState;
+import snake.state.stage.DragonStage;
+import snake.state.stage.HatchlingStage;
+import snake.state.stage.PythonStage;
+import snake.state.stage.SnakeStage;
+import snake.state.stage.ViperStage;
 
 import java.util.List;
 import java.util.Optional;
@@ -51,6 +66,11 @@ public final class SnakeTests {
         test("ghostPassesRockCrateAndBodyButNotBorder", this::ghostPassesRockCrateAndBodyButNotBorder);
         test("spawnerRespectsOccupiedAndHeadRadius", this::spawnerRespectsOccupiedAndHeadRadius);
         test("cancelledMoveDiscardsTurnAndPreservesFacing", this::cancelledMoveDiscardsTurnAndPreservesFacing);
+        test("gameStateTransitions", this::gameStateTransitions);
+        test("gameStateIgnoredCommands", this::gameStateIgnoredCommands);
+        test("pausedFreezesTimers", this::pausedFreezesTimers);
+        test("stageThresholdsAndProperties", this::stageThresholdsAndProperties);
+        test("stageSkipHatchlingToPythonAndDragon", this::stageSkipHatchlingToPythonAndDragon);
     }
 
     private void test(String name, Runnable body) {
@@ -269,6 +289,206 @@ public final class SnakeTests {
         // Player now tries to reverse directly into the neck (LEFT)
         assertFalse(snake.queueDirection(Direction.LEFT),
                 "After cancelled turn, reversing into the neck (LEFT) must still be rejected");
+    }
+
+    private void gameStateTransitions() {
+        StubContext ctx = new StubContext(new MenuState(), 3);
+        assertEquals(ScreenId.MENU, ctx.state.screen(), "Starts in MENU");
+
+        ctx.handle(InputCommand.CONFIRM);
+        assertEquals(ScreenId.PLAYING, ctx.state.screen(), "Menu -> Playing on CONFIRM");
+        assertEquals(1, ctx.campaignStarts, "Campaign started once");
+
+        ctx.handle(InputCommand.PAUSE_TOGGLE);
+        assertEquals(ScreenId.PAUSED, ctx.state.screen(), "Playing -> Paused on PAUSE_TOGGLE");
+
+        ctx.handle(InputCommand.PAUSE_TOGGLE);
+        assertEquals(ScreenId.PLAYING, ctx.state.screen(), "Paused -> Playing on PAUSE_TOGGLE");
+
+        ctx.transitionTo(new WorldCompleteState());
+        ctx.handle(InputCommand.CONFIRM);
+        assertEquals(ScreenId.PLAYING, ctx.state.screen(), "WorldComplete -> Playing for world 2");
+        assertEquals(1, ctx.worldIndex, "Advanced to world index 1");
+
+        ctx.transitionTo(new WorldCompleteState());
+        ctx.handle(InputCommand.CONFIRM);
+        assertEquals(ScreenId.PLAYING, ctx.state.screen(), "WorldComplete -> Playing for world 3");
+        assertEquals(2, ctx.worldIndex, "Advanced to world index 2");
+
+        ctx.transitionTo(new WorldCompleteState());
+        ctx.handle(InputCommand.CONFIRM);
+        assertEquals(ScreenId.VICTORY, ctx.state.screen(), "WorldComplete -> Victory after world 3");
+
+        ctx.handle(InputCommand.MENU);
+        assertEquals(ScreenId.MENU, ctx.state.screen(), "Victory -> Menu on MENU");
+
+        ctx.transitionTo(new GameOverState());
+        ctx.handle(InputCommand.RESTART);
+        assertEquals(ScreenId.PLAYING, ctx.state.screen(), "GameOver -> Playing on RESTART");
+        assertEquals(1, ctx.worldRestarts, "Restarted current world");
+
+        ctx.transitionTo(new GameOverState());
+        ctx.handle(InputCommand.MENU);
+        assertEquals(ScreenId.MENU, ctx.state.screen(), "GameOver -> Menu on MENU");
+    }
+
+    private void gameStateIgnoredCommands() {
+        StubContext menu = new StubContext(new MenuState(), 3);
+        for (InputCommand cmd : List.of(InputCommand.UP, InputCommand.PAUSE_TOGGLE, InputCommand.RESTART, InputCommand.MENU)) {
+            menu.handle(cmd);
+            assertEquals(ScreenId.MENU, menu.state.screen(), "Menu ignores " + cmd);
+        }
+
+        StubContext playing = new StubContext(new PlayingState(), 3);
+        for (InputCommand cmd : List.of(InputCommand.CONFIRM, InputCommand.RESTART, InputCommand.MENU)) {
+            playing.handle(cmd);
+            assertEquals(ScreenId.PLAYING, playing.state.screen(), "Playing ignores " + cmd);
+        }
+
+        StubContext paused = new StubContext(new PausedState(), 3);
+        for (InputCommand cmd : List.of(InputCommand.UP, InputCommand.CONFIRM, InputCommand.RESTART, InputCommand.MENU)) {
+            paused.handle(cmd);
+            assertEquals(ScreenId.PAUSED, paused.state.screen(), "Paused ignores " + cmd);
+        }
+
+        StubContext wc = new StubContext(new WorldCompleteState(), 3);
+        for (InputCommand cmd : List.of(InputCommand.UP, InputCommand.PAUSE_TOGGLE, InputCommand.RESTART, InputCommand.MENU)) {
+            wc.handle(cmd);
+            assertEquals(ScreenId.WORLD_COMPLETE, wc.state.screen(), "WorldComplete ignores " + cmd);
+        }
+
+        StubContext over = new StubContext(new GameOverState(), 3);
+        for (InputCommand cmd : List.of(InputCommand.UP, InputCommand.CONFIRM, InputCommand.PAUSE_TOGGLE)) {
+            over.handle(cmd);
+            assertEquals(ScreenId.GAME_OVER, over.state.screen(), "GameOver ignores " + cmd);
+        }
+
+        StubContext victory = new StubContext(new VictoryState(), 3);
+        for (InputCommand cmd : List.of(InputCommand.UP, InputCommand.CONFIRM, InputCommand.PAUSE_TOGGLE, InputCommand.RESTART)) {
+            victory.handle(cmd);
+            assertEquals(ScreenId.VICTORY, victory.state.screen(), "Victory ignores " + cmd);
+        }
+    }
+
+    private void pausedFreezesTimers() {
+        StubContext ctx = new StubContext(new PlayingState(), 3);
+        ctx.update();
+        assertEquals(1, ctx.ticks, "Playing advances timer by 1 tick");
+
+        ctx.handle(InputCommand.PAUSE_TOGGLE);
+        assertEquals(ScreenId.PAUSED, ctx.state.screen(), "Game is paused");
+        ctx.update();
+        ctx.update();
+        ctx.update();
+        assertEquals(1, ctx.ticks, "Paused updates must NOT advance simulation or timers");
+
+        ctx.handle(InputCommand.PAUSE_TOGGLE);
+        ctx.update();
+        assertEquals(2, ctx.ticks, "Resuming allows timers to advance again");
+    }
+
+    private void stageThresholdsAndProperties() {
+        SnakeStage h = new HatchlingStage();
+        assertEquals("Hatchling", h.next(0).name(), "0 -> Hatchling");
+        assertEquals("Hatchling", h.next(5).name(), "5 -> Hatchling");
+        assertEquals(100, h.pointPercent(), "Hatchling multiplier 100%");
+        assertFalse(h.canSmash(), "Hatchling cannot smash");
+        assertFalse(h.canWrap(), "Hatchling cannot wrap");
+
+        SnakeStage v = h.next(6);
+        assertEquals("Viper", v.name(), "6 -> Viper");
+        assertEquals("Viper", v.next(17).name(), "17 -> Viper");
+        assertEquals(150, v.pointPercent(), "Viper multiplier 150%");
+        assertFalse(v.canSmash(), "Viper cannot smash");
+        assertFalse(v.canWrap(), "Viper cannot wrap");
+
+        SnakeStage p = v.next(18);
+        assertEquals("Python", p.name(), "18 -> Python");
+        assertEquals("Python", p.next(34).name(), "34 -> Python");
+        assertEquals(150, p.pointPercent(), "Python multiplier 150%");
+        assertTrue(p.canSmash(), "Python can smash");
+        assertFalse(p.canWrap(), "Python cannot wrap");
+
+        SnakeStage d = p.next(35);
+        assertEquals("Dragon", d.name(), "35 -> Dragon");
+        assertEquals("Dragon", d.next(100).name(), "100 -> Dragon");
+        assertEquals(200, d.pointPercent(), "Dragon multiplier 200%");
+        assertTrue(d.canSmash(), "Dragon can smash");
+        assertTrue(d.canWrap(), "Dragon can wrap");
+    }
+
+    private void stageSkipHatchlingToPythonAndDragon() {
+        SnakeStage fromHatchlingToPython = new HatchlingStage().next(18);
+        assertTrue(fromHatchlingToPython instanceof PythonStage, "Hatchling must skip directly to Python at 18");
+
+        SnakeStage fromHatchlingToDragon = new HatchlingStage().next(35);
+        assertTrue(fromHatchlingToDragon instanceof DragonStage, "Hatchling must skip directly to Dragon at 35");
+
+        SnakeStage fromViperToDragon = new ViperStage().next(40);
+        assertTrue(fromViperToDragon instanceof DragonStage, "Viper must skip directly to Dragon at 40");
+    }
+
+    /** Minimal placeholder GameContext for testing GameState before GameEngine exists. */
+    private static final class StubContext implements GameContext {
+        GameState state;
+        int totalWorlds;
+        int worldIndex;
+        int campaignStarts;
+        int worldRestarts;
+        int ticks;
+
+        StubContext(GameState initial, int totalWorlds) {
+            this.state = initial;
+            this.totalWorlds = totalWorlds;
+        }
+
+        void handle(InputCommand cmd) {
+            state.handle(this, cmd);
+        }
+
+        void update() {
+            state.update(this);
+        }
+
+        @Override
+        public void transitionTo(GameState nextState) {
+            this.state = nextState;
+            nextState.onEnter(this);
+        }
+
+        @Override
+        public void startNewCampaign() {
+            campaignStarts++;
+            worldIndex = 0;
+        }
+
+        @Override
+        public void advanceToNextWorldOrVictory() {
+            if (worldIndex + 1 < totalWorlds) {
+                worldIndex++;
+                transitionTo(new PlayingState());
+            } else {
+                transitionTo(new VictoryState());
+            }
+        }
+
+        @Override
+        public void restartCurrentWorld() {
+            worldRestarts++;
+        }
+
+        @Override
+        public void queueDirection(Direction direction) {
+        }
+
+        @Override
+        public void tickSimulation() {
+            ticks++;
+        }
+
+        @Override
+        public void handleDemoCommand(InputCommand cmd) {
+        }
     }
 
     private Snake growSnakeRight(int extraSegments) {
