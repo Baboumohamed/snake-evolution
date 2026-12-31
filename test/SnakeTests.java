@@ -3,6 +3,10 @@ import snake.engine.CollisionResolver.Resolution;
 import snake.engine.CollisionResolver.Result;
 import snake.engine.ScoreBoard;
 import snake.engine.Spawner;
+import snake.factory.DesertFactory;
+import snake.factory.GardenFactory;
+import snake.factory.IceFactory;
+import snake.factory.WorldFactory;
 import snake.model.Apple;
 import snake.model.AppleType;
 import snake.model.Cell;
@@ -29,9 +33,11 @@ import snake.state.stage.PythonStage;
 import snake.state.stage.SnakeStage;
 import snake.state.stage.ViperStage;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * Dependency-free test runner for Snake Evolution.
@@ -71,6 +77,9 @@ public final class SnakeTests {
         test("pausedFreezesTimers", this::pausedFreezesTimers);
         test("stageThresholdsAndProperties", this::stageThresholdsAndProperties);
         test("stageSkipHatchlingToPythonAndDragon", this::stageSkipHatchlingToPythonAndDragon);
+        test("gardenFactoryMatchesSpec", this::gardenFactoryMatchesSpec);
+        test("desertFactoryMatchesSpec", this::desertFactoryMatchesSpec);
+        test("iceFactoryMatchesSpec", this::iceFactoryMatchesSpec);
     }
 
     private void test(String name, Runnable body) {
@@ -426,6 +435,85 @@ public final class SnakeTests {
 
         SnakeStage fromViperToDragon = new ViperStage().next(40);
         assertTrue(fromViperToDragon instanceof DragonStage, "Viper must skip directly to Dragon at 40");
+    }
+
+    private void gardenFactoryMatchesSpec() {
+        Set<Obstacle> expected = Set.of(
+                new Obstacle(ObstacleType.CRATE, new Cell(12, 5)),
+                new Obstacle(ObstacleType.CRATE, new Cell(18, 5)),
+                new Obstacle(ObstacleType.CRATE, new Cell(12, 14)),
+                new Obstacle(ObstacleType.CRATE, new Cell(18, 14))
+        );
+        assertFactoryMatches(new GardenFactory(), "Garden", 160, 8_000L, expected);
+    }
+
+    private void desertFactoryMatchesSpec() {
+        Set<Obstacle> expected = new HashSet<>();
+        for (int x = 6; x <= 23; x++) {
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(x, 6)));
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(x, 13)));
+        }
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(12, 9)));
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(20, 11)));
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(3, 3)));
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(26, 16)));
+        assertFactoryMatches(new DesertFactory(), "Desert", 140, 6_000L, expected);
+    }
+
+    private void iceFactoryMatchesSpec() {
+        Set<Obstacle> expected = new HashSet<>();
+        for (int[] corner : new int[][]{{7, 4}, {20, 4}, {7, 14}, {20, 14}}) {
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(corner[0], corner[1])));
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(corner[0] + 1, corner[1])));
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(corner[0], corner[1] + 1)));
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(corner[0] + 1, corner[1] + 1)));
+        }
+        for (int y = 2; y <= 7; y++) {
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(15, y)));
+        }
+        for (int y = 12; y <= 17; y++) {
+            expected.add(new Obstacle(ObstacleType.ROCK, new Cell(15, y)));
+        }
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(11, 9)));
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(19, 11)));
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(3, 16)));
+        expected.add(new Obstacle(ObstacleType.CRATE, new Cell(26, 3)));
+        assertFactoryMatches(new IceFactory(), "Ice", 120, 5_000L, expected);
+    }
+
+    private void assertFactoryMatches(
+            WorldFactory factory,
+            String expectedName,
+            int expectedTickMs,
+            long expectedGoldenLifetimeMs,
+            Set<Obstacle> expectedObstacles) {
+
+        assertEquals(expectedName, factory.worldName(), "World name mismatch");
+        assertEquals(expectedTickMs, factory.baseTickMs(), expectedName + " baseTickMs mismatch");
+
+        LevelLayout layout = factory.createLayout();
+        assertEquals(30, layout.width(), expectedName + " width");
+        assertEquals(20, layout.height(), expectedName + " height");
+        assertEquals(expectedGoldenLifetimeMs, layout.goldenLifetimeMs(), expectedName + " golden lifetime on layout");
+
+        Apple golden = factory.createApple(AppleType.GOLDEN, new Cell(0, 0));
+        assertEquals(expectedGoldenLifetimeMs, golden.remainingMs(), expectedName + " golden apple lifetime");
+
+        Apple red = factory.createApple(AppleType.RED, new Cell(0, 0));
+        assertFalse(red.expires(), expectedName + " red apple must not expire");
+
+        Snake startSnake = new Snake();
+        List<Obstacle> actualList = layout.obstacles();
+        Set<Obstacle> actualSet = new HashSet<>(actualList);
+        assertEquals(expectedObstacles.size(), actualList.size(), expectedName + " obstacle count");
+        assertEquals(expectedObstacles, actualSet, expectedName + " obstacle coordinates and types");
+
+        for (Obstacle obstacle : actualList) {
+            assertTrue(layout.inBounds(obstacle.cell()),
+                    expectedName + " obstacle out of bounds: " + obstacle.cell());
+            assertFalse(startSnake.occupies(obstacle.cell()),
+                    expectedName + " obstacle overlaps start snake: " + obstacle.cell());
+        }
     }
 
     /** Minimal placeholder GameContext for testing GameState before GameEngine exists. */
