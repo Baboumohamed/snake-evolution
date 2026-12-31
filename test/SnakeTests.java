@@ -1,6 +1,15 @@
+import snake.decorator.ActiveEffects;
+import snake.decorator.BaseAbilities;
+import snake.decorator.GhostDecorator;
+import snake.decorator.ScoreDoublerDecorator;
+import snake.decorator.ShieldDecorator;
+import snake.decorator.SlowDecorator;
+import snake.decorator.SnakeAbilities;
+import snake.decorator.SpeedDecorator;
 import snake.engine.CollisionResolver;
 import snake.engine.CollisionResolver.Resolution;
 import snake.engine.CollisionResolver.Result;
+import snake.engine.GameEngine;
 import snake.engine.ScoreBoard;
 import snake.engine.Spawner;
 import snake.factory.DesertFactory;
@@ -90,6 +99,13 @@ public final class SnakeTests {
         test("alreadySatisfiedDragonMissionCompletesOnStart", this::alreadySatisfiedDragonMissionCompletesOnStart);
         test("emptyMissionGroupNeverComplete", this::emptyMissionGroupNeverComplete);
         test("worldRestartResetsMissionsAndScorePreventsFarming", this::worldRestartResetsMissionsAndScorePreventsFarming);
+        test("eachDecoratorMatchesSpec", this::eachDecoratorMatchesSpec);
+        test("effectsRefreshWithoutStackingAndExpire", this::effectsRefreshWithoutStackingAndExpire);
+        test("decoratorPickupOrderIndependent", this::decoratorPickupOrderIndependent);
+        test("enginePauseFreezesClockEffectsAndItems", this::enginePauseFreezesClockEffectsAndItems);
+        test("engineStateTransitionsAndWorldComplete", this::engineStateTransitionsAndWorldComplete);
+        test("engineRestartResetsMissionsAndRestoresScore", this::engineRestartResetsMissionsAndRestoresScore);
+        test("engineShieldGracePeriodAndReversal", this::engineShieldGracePeriodAndReversal);
     }
 
     private void test(String name, Runnable body) {
@@ -637,6 +653,191 @@ public final class SnakeTests {
 
     private List<String> childProgress(MissionComponent group) {
         return group.children().stream().map(MissionComponent::progressText).toList();
+    }
+
+    private void eachDecoratorMatchesSpec() {
+        SnakeAbilities base = new BaseAbilities(160, new ViperStage()); // 150% multiplier
+        assertEquals(160, base.tickDelayMs(), "Base tick delay");
+        assertEquals(15, base.pointsForApple(10), "Viper red apple = 15");
+        assertEquals(-10, base.pointsForApple(-10), "Rotten apple not multiplied by stage");
+
+        SnakeAbilities speed = new SpeedDecorator(base);
+        assertEquals(112, speed.tickDelayMs(), "Speed tick delay = 160 * 7 / 10");
+        assertEquals(20, speed.pointsForApple(10), "Speed adds +5 on positive apples");
+        assertEquals(-10, speed.pointsForApple(-10), "Speed adds no bonus on rotten apples");
+
+        SnakeAbilities slow = new SlowDecorator(base);
+        assertEquals(224, slow.tickDelayMs(), "Slow tick delay = 160 * 14 / 10");
+
+        SnakeAbilities shield = new ShieldDecorator(base);
+        assertTrue(shield.hasShield(), "Shield enables hasShield");
+
+        SnakeAbilities ghost = new GhostDecorator(base);
+        assertTrue(ghost.canPassObstacles(), "Ghost passes obstacles");
+        assertTrue(ghost.canPassSelf(), "Ghost passes self");
+
+        SnakeAbilities doubler = new ScoreDoublerDecorator(base);
+        assertEquals(30, doubler.pointsForApple(10), "Doubler doubles positive apples");
+        assertEquals(-10, doubler.pointsForApple(-10), "Doubler does not double rotten apples");
+    }
+
+    private void effectsRefreshWithoutStackingAndExpire() {
+        ActiveEffects effects = new ActiveEffects();
+        effects.activate(PowerUpType.SPEED);
+        effects.advance(4_000L);
+        assertEquals(2_000L, effects.snapshot().get(PowerUpType.SPEED), "SPEED drops to 2000 ms");
+
+        // Re-activating refreshes to 6000 ms (does not stack to 8000 ms)
+        effects.activate(PowerUpType.SPEED);
+        assertEquals(6_000L, effects.snapshot().get(PowerUpType.SPEED), "SPEED refreshes to 6000 ms");
+
+        effects.activate(PowerUpType.SHIELD);
+        effects.advance(6_000L);
+        assertFalse(effects.isActive(PowerUpType.SPEED), "SPEED expires after 6000 ms");
+        assertTrue(effects.isActive(PowerUpType.SHIELD), "SHIELD does not expire by time");
+        assertTrue(effects.consumeShield(), "consumeShield removes active shield");
+        assertFalse(effects.isActive(PowerUpType.SHIELD), "SHIELD gone after consume");
+    }
+
+    private void decoratorPickupOrderIndependent() {
+        // Order A: Speed then Doubler (with Viper 150%): ((10 * 150 / 100) + 5) * 2 = 40
+        ActiveEffects orderA = new ActiveEffects();
+        orderA.activate(PowerUpType.SPEED);
+        orderA.activate(PowerUpType.DOUBLER);
+        orderA.activate(PowerUpType.SLOW);
+        SnakeAbilities a = orderA.buildChain(160, new ViperStage());
+
+        // Order B: Doubler then Slow then Speed
+        ActiveEffects orderB = new ActiveEffects();
+        orderB.activate(PowerUpType.DOUBLER);
+        orderB.activate(PowerUpType.SLOW);
+        orderB.activate(PowerUpType.SPEED);
+        SnakeAbilities b = orderB.buildChain(160, new ViperStage());
+
+        assertEquals(40, a.pointsForApple(10), "Stage 150% -> Speed +5 -> Doubler x2 = 40");
+        assertEquals(a.pointsForApple(10), b.pointsForApple(10), "Points independent of pickup order");
+        assertEquals(a.tickDelayMs(), b.tickDelayMs(), "Tick delay independent of pickup order");
+    }
+
+    private void enginePauseFreezesClockEffectsAndItems() {
+        GameEngine engine = new GameEngine(List.of(new GardenFactory()), new Random(1L), 0, false);
+        engine.handleCommand(InputCommand.CONFIRM);
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+        engine.placeAppleForTest(new Apple(AppleType.GOLDEN, new Cell(20, 10), 8_000L));
+        engine.placePowerUpForTest(new PowerUp(PowerUpType.SPEED, new Cell(6, 10), 8_000L));
+
+        engine.update(); // step onto (6,10), collect SPEED, advance 160 ms
+        assertTrue(engine.activeEffects().isActive(PowerUpType.SPEED), "SPEED active after pickup");
+        long clockBefore = engine.gameClockMs();
+        long effectBefore = engine.activeEffects().snapshot().get(PowerUpType.SPEED);
+        long goldenBefore = engine.apples().get(0).remainingMs();
+
+        engine.handleCommand(InputCommand.PAUSE_TOGGLE);
+        assertEquals(ScreenId.PAUSED, engine.screen(), "Game is paused");
+        engine.update();
+        engine.update();
+        engine.update();
+
+        assertEquals(clockBefore, engine.gameClockMs(), "Pause freezes game clock");
+        assertEquals(effectBefore, engine.activeEffects().snapshot().get(PowerUpType.SPEED), "Pause freezes effects");
+        assertEquals(goldenBefore, engine.apples().get(0).remainingMs(), "Pause freezes item timers");
+    }
+
+    private void engineStateTransitionsAndWorldComplete() {
+        GameEngine engine = new GameEngine(
+                List.of(new GardenFactory(), new DesertFactory(), new IceFactory()),
+                new Random(7L), 0, true);
+        assertEquals(ScreenId.MENU, engine.screen(), "Starts in MENU");
+
+        engine.handleCommand(InputCommand.CONFIRM);
+        assertEquals(ScreenId.PLAYING, engine.screen(), "MENU -> PLAYING");
+        assertEquals("Garden", engine.worldName(), "Starts in Garden");
+
+        // Complete Garden missions through real engine ticks (eat 8 apples + grow to length 10)
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+        for (int i = 0; i < 8; i++) {
+            Cell next = engine.snake().head().offset(Direction.RIGHT);
+            engine.placeAppleForTest(new Apple(AppleType.RED, next));
+            engine.update();
+        }
+        // Length grows 1/tick; advance one more tick so length reaches 10 (3 + 7 -> +1 = 11 or 10)
+        engine.update();
+        assertEquals(ScreenId.WORLD_COMPLETE, engine.screen(), "Garden completes -> WORLD_COMPLETE");
+        assertEquals(2, engine.lastWorldCompletedCount(), "Both Garden missions complete");
+
+        engine.handleCommand(InputCommand.CONFIRM);
+        assertEquals(ScreenId.PLAYING, engine.screen(), "WORLD_COMPLETE -> PLAYING (Desert)");
+        assertEquals("Desert", engine.worldName(), "Advanced to Desert");
+
+        // Trigger Game Over by hitting the top border from (5,10)
+        engine.handleCommand(InputCommand.UP);
+        for (int i = 0; i < 15 && engine.screen() == ScreenId.PLAYING; i++) {
+            engine.update();
+        }
+        assertEquals(ScreenId.GAME_OVER, engine.screen(), "Fatal collision -> GAME_OVER");
+
+        engine.handleCommand(InputCommand.MENU);
+        assertEquals(ScreenId.MENU, engine.screen(), "GAME_OVER -> MENU");
+    }
+
+    private void engineRestartResetsMissionsAndRestoresScore() {
+        GameEngine engine = new GameEngine(List.of(new GardenFactory()), new Random(3L), 0, false);
+        engine.handleCommand(InputCommand.CONFIRM);
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+
+        // Eat 2 apples to gain score and mission progress
+        engine.placeAppleForTest(new Apple(AppleType.RED, new Cell(6, 10)));
+        engine.update();
+        engine.placeAppleForTest(new Apple(AppleType.RED, new Cell(7, 10)));
+        engine.update();
+        assertTrue(engine.scoreBoard().score() > 0, "Score increased from eating apples");
+        assertEquals("2/8", engine.currentMissions().children().get(0).progressText(), "Mission tracked 2 apples");
+
+        // Drive into top border to trigger Game Over
+        engine.handleCommand(InputCommand.UP);
+        for (int i = 0; i < 15 && engine.screen() == ScreenId.PLAYING; i++) {
+            engine.update();
+        }
+        assertEquals(ScreenId.GAME_OVER, engine.screen(), "Border hit -> GAME_OVER");
+
+        engine.handleCommand(InputCommand.RESTART);
+        assertEquals(ScreenId.PLAYING, engine.screen(), "GAME_OVER -> PLAYING on RESTART");
+        assertEquals(0, engine.scoreBoard().score(), "Restart restores saved world-start score (0)");
+        assertEquals("0/8", engine.currentMissions().children().get(0).progressText(), "Restart resets missions");
+    }
+
+    private void engineShieldGracePeriodAndReversal() {
+        GameEngine engine = new GameEngine(List.of(new GardenFactory()), new Random(5L), 0, false);
+        engine.handleCommand(InputCommand.CONFIRM);
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+        // Give player a shield via real pickup at (6,10)
+        engine.placePowerUpForTest(new PowerUp(PowerUpType.SHIELD, new Cell(6, 10), 8_000L));
+        engine.update();
+        assertTrue(engine.abilities().hasShield(), "Shield is active");
+
+        // Move toward top border (crate/border): put snake against border by turning UP until fatal
+        engine.handleCommand(InputCommand.UP);
+        while (engine.snake().head().y() > 0) {
+            engine.update();
+        }
+        Cell beforeImpact = engine.snake().head();
+        Direction facingBefore = engine.snake().facing();
+
+        // Hit top border with Shield: consumed, grace starts, move cancelled, facing unchanged
+        engine.update();
+        assertEquals(ScreenId.PLAYING, engine.screen(), "Shield prevents Game Over");
+        assertFalse(engine.abilities().hasShield(), "Shield consumed");
+        assertTrue(engine.graceRemainingMs() > 0, "Grace period started");
+        assertEquals(beforeImpact, engine.snake().head(), "Snake waits on cancelled move");
+        assertEquals(facingBefore, engine.snake().facing(), "Facing unchanged on cancelled move");
+
+        // Reversing directly into the neck (DOWN while facing UP) must still be rejected
+        engine.handleCommand(InputCommand.DOWN);
+        assertEquals(0, engine.snake().queuedTurnCount(), "Reversal into neck rejected during grace");
     }
 
     /** Minimal placeholder GameContext for testing GameState before GameEngine exists. */
