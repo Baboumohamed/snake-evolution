@@ -10,6 +10,7 @@ import snake.engine.CollisionResolver;
 import snake.engine.CollisionResolver.Resolution;
 import snake.engine.CollisionResolver.Result;
 import snake.engine.GameEngine;
+import snake.engine.HighScoreStore;
 import snake.engine.ScoreBoard;
 import snake.engine.Spawner;
 import snake.factory.DesertFactory;
@@ -45,6 +46,9 @@ import snake.state.stage.PythonStage;
 import snake.state.stage.SnakeStage;
 import snake.state.stage.ViperStage;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -106,6 +110,8 @@ public final class SnakeTests {
         test("engineStateTransitionsAndWorldComplete", this::engineStateTransitionsAndWorldComplete);
         test("engineRestartResetsMissionsAndRestoresScore", this::engineRestartResetsMissionsAndRestoresScore);
         test("engineShieldGracePeriodAndReversal", this::engineShieldGracePeriodAndReversal);
+        test("highScoreStoreHandlesMissingCorruptAndValid", this::highScoreStoreHandlesMissingCorruptAndValid);
+        test("demoModeNeverSavesBestScore", this::demoModeNeverSavesBestScore);
     }
 
     private void test(String name, Runnable body) {
@@ -838,6 +844,56 @@ public final class SnakeTests {
         // Reversing directly into the neck (DOWN while facing UP) must still be rejected
         engine.handleCommand(InputCommand.DOWN);
         assertEquals(0, engine.snake().queuedTurnCount(), "Reversal into neck rejected during grace");
+    }
+
+    private void highScoreStoreHandlesMissingCorruptAndValid() {
+        try {
+            Path tempDir = Files.createTempDirectory("snake-hs-test-");
+            Path hsFile = tempDir.resolve("nested").resolve("best.txt");
+            HighScoreStore store = new HighScoreStore(hsFile);
+
+            assertEquals(0, store.load(), "Missing file returns 0");
+
+            store.save(240);
+            assertEquals(240, store.load(), "Saved valid score loads back");
+
+            Files.writeString(hsFile, "not-a-number", StandardCharsets.UTF_8);
+            assertEquals(0, store.load(), "Corrupt file returns 0");
+
+            Files.writeString(hsFile, "-50", StandardCharsets.UTF_8);
+            assertEquals(0, store.load(), "Negative score clamps to 0");
+
+            Files.writeString(hsFile, "   ", StandardCharsets.UTF_8);
+            assertEquals(0, store.load(), "Blank file returns 0");
+
+            Files.deleteIfExists(hsFile);
+            Files.deleteIfExists(hsFile.getParent());
+            Files.deleteIfExists(tempDir);
+        } catch (Exception ex) {
+            throw new AssertionError("HighScoreStore temp file test failed: " + ex.getMessage());
+        }
+    }
+
+    private void demoModeNeverSavesBestScore() {
+        int[] saveCalls = {0};
+        GameEngine engine = new GameEngine(
+                List.of(new GardenFactory()),
+                new Random(11L),
+                0,
+                true,
+                score -> saveCalls[0]++,
+                ignored -> {});
+        engine.handleCommand(InputCommand.CONFIRM);
+        engine.handleCommand(InputCommand.DEMO_STAGE_DRAGON);
+        assertEquals("Dragon", engine.stage().name(), "Demo jump sets Dragon stage");
+        assertEquals(35, engine.scoreBoard().growthPoints(), "Demo jump sets growth points to 35");
+
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+        engine.placeAppleForTest(new Apple(AppleType.RED, new Cell(6, 10)));
+        engine.update();
+        assertTrue(engine.scoreBoard().score() > 0, "Demo run earns score in memory");
+        assertEquals(0, saveCalls[0], "Demo run must NEVER invoke bestScoreSaver");
     }
 
     /** Minimal placeholder GameContext for testing GameState before GameEngine exists. */
