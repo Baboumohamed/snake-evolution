@@ -31,6 +31,7 @@ import snake.model.ObstacleType;
 import snake.model.PowerUp;
 import snake.model.PowerUpType;
 import snake.model.Snake;
+import snake.logging.GameLog;
 import snake.state.game.GameContext;
 import snake.state.game.GameOverState;
 import snake.state.game.GameState;
@@ -49,8 +50,10 @@ import snake.state.stage.ViperStage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -112,6 +115,10 @@ public final class SnakeTests {
         test("engineShieldGracePeriodAndReversal", this::engineShieldGracePeriodAndReversal);
         test("highScoreStoreHandlesMissingCorruptAndValid", this::highScoreStoreHandlesMissingCorruptAndValid);
         test("demoModeNeverSavesBestScore", this::demoModeNeverSavesBestScore);
+        test("fullNormalRulesCampaignReachesVictory", this::fullNormalRulesCampaignReachesVictory);
+        test("hundredSeededGamesSimulation", this::hundredSeededGamesSimulation);
+        test("seededRunsPerWorldAndDragonInvariants", this::seededRunsPerWorldAndDragonInvariants);
+        test("gameLogRecordsEvolutionEffectMissionAndCollision", this::gameLogRecordsEvolutionEffectMissionAndCollision);
     }
 
     private void test(String name, Runnable body) {
@@ -894,6 +901,290 @@ public final class SnakeTests {
         engine.update();
         assertTrue(engine.scoreBoard().score() > 0, "Demo run earns score in memory");
         assertEquals(0, saveCalls[0], "Demo run must NEVER invoke bestScoreSaver");
+    }
+
+    private void gameLogRecordsEvolutionEffectMissionAndCollision() {
+        try {
+            Path tempDir = Files.createTempDirectory("snake-log-test-");
+            Path logFile = tempDir.resolve("game.log");
+            try (GameLog log = new GameLog(logFile)) {
+                GameEngine engine = new GameEngine(
+                        List.of(new GardenFactory(), new DesertFactory()), new Random(9L), 0, false, ignored -> {}, log::info);
+                engine.handleCommand(InputCommand.CONFIRM);
+                engine.handleCommand(InputCommand.RIGHT);
+                engine.clearApplesForTest();
+                // Collect a power-up
+                engine.placePowerUpForTest(new PowerUp(PowerUpType.SPEED, new Cell(6, 10), 8_000L));
+                engine.update();
+                // Eat 2 golden apples (6 growth points -> Viper evolution!)
+                engine.placeAppleForTest(new Apple(AppleType.GOLDEN, new Cell(7, 10), 8_000L));
+                engine.update();
+                engine.placeAppleForTest(new Apple(AppleType.GOLDEN, new Cell(8, 10), 8_000L));
+                engine.update();
+                // Eat 6 more red apples -> completes Garden missions (+50 each = +100 reward)
+                for (int i = 0; i < 6; i++) {
+                    engine.placeAppleForTest(new Apple(AppleType.RED, engine.snake().head().offset(Direction.RIGHT)));
+                    engine.update();
+                }
+                // Advance to Desert if Garden completed, then hit top border for fatal collision
+                if (engine.screen() == ScreenId.WORLD_COMPLETE) {
+                    engine.handleCommand(InputCommand.CONFIRM);
+                }
+                engine.handleCommand(InputCommand.UP);
+                for (int i = 0; i < 15 && engine.screen() == ScreenId.PLAYING; i++) {
+                    engine.update();
+                }
+            }
+            String content = Files.readString(logFile, StandardCharsets.UTF_8);
+            assertTrue(content.contains("Factory selected: Garden"), "Log records factory selection");
+            assertTrue(content.contains("Power-up collected: Speed Boost"), "Log records power-up effect");
+            assertTrue(content.contains("Evolution -> Viper"), "Log records evolution");
+            assertTrue(content.contains("Mission reward +"), "Log records mission completion");
+            assertTrue(content.contains("Fatal collision:"), "Log records fatal collision");
+            System.out.println("  --- Verified game.log entries ---");
+            for (String line : content.split("\\R")) {
+                if (line.contains("Evolution") || line.contains("Power-up")
+                        || line.contains("Mission reward") || line.contains("Fatal collision")) {
+                    System.out.println("  " + line);
+                }
+            }
+            Files.deleteIfExists(logFile);
+            Files.deleteIfExists(tempDir);
+        } catch (Exception ex) {
+            throw new AssertionError("GameLog verification failed: " + ex.getMessage());
+        }
+    }
+
+    private void fullNormalRulesCampaignReachesVictory() {
+        GameEngine engine = new GameEngine(
+                List.of(new GardenFactory(), new DesertFactory(), new IceFactory()),
+                new Random(2026L), 0, false); // demoMode = false!
+        engine.handleCommand(InputCommand.CONFIRM);
+        engine.handleCommand(InputCommand.RIGHT);
+
+        // World 1 (Garden): eat 8 red apples & reach length 10
+        engine.clearApplesForTest();
+        for (int i = 0; i < 8; i++) {
+            engine.placeAppleForTest(new Apple(AppleType.RED, engine.snake().head().offset(Direction.RIGHT)));
+            engine.update();
+        }
+        engine.update(); // final growth tick -> length 10 -> WORLD_COMPLETE
+        assertEquals(ScreenId.WORLD_COMPLETE, engine.screen(), "Garden completes under normal rules");
+
+        // World 2 (Desert): eat 12 apples (3 golden), survive 60 s game time
+        engine.handleCommand(InputCommand.CONFIRM);
+        assertEquals("Desert", engine.worldName(), "Advanced to Desert");
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+        for (int i = 0; i < 3; i++) {
+            engine.placeAppleForTest(new Apple(AppleType.GOLDEN, engine.snake().head().offset(Direction.RIGHT), 6_000L));
+            engine.update();
+        }
+        for (int i = 0; i < 9; i++) {
+            engine.placeAppleForTest(new Apple(AppleType.RED, engine.snake().head().offset(Direction.RIGHT)));
+            engine.update();
+        }
+        // Turn safely in an open corridor until 60 s of game time elapses (Desert row y=9..11, x=1..28; wrap/safe patrol)
+        for (int t = 0; t < 600 && engine.screen() == ScreenId.PLAYING; t++) {
+            Direction safe = chooseAutopilotDirection(engine);
+            engine.handleCommand(toCommand(safe));
+            engine.update();
+        }
+        assertEquals(ScreenId.WORLD_COMPLETE, engine.screen(), "Desert completes under normal rules");
+
+        // World 3 (Ice): eat 15 apples (enough golden to reach Dragon stage), collect 3 power-ups, smash 2 crates
+        engine.handleCommand(InputCommand.CONFIRM);
+        assertEquals("Ice", engine.worldName(), "Advanced to Ice");
+        engine.handleCommand(InputCommand.RIGHT);
+        engine.clearApplesForTest();
+        // Grow along y=10 (completely clear row in Ice except crates at (11,9) and (19,11) — adjacent!)
+        for (int i = 0; i < 15; i++) {
+            Cell next = engine.snake().head().offset(Direction.RIGHT);
+            engine.placeAppleForTest(new Apple(AppleType.GOLDEN, next, 5_000L));
+            if (i < 3) {
+                engine.placePowerUpForTest(new PowerUp(PowerUpType.GHOST, next, 8_000L));
+            }
+            engine.update();
+        }
+        assertEquals("Dragon", engine.stage().name(), "Reached Dragon naturally via golden apples");
+        // Now smash 2 crates using real ticks: move UP to (11,9) crate and smash, then to (19,11) or (26,3)
+        // Drive directly using safe moves until crates are smashed or reposition cleanly via wrap!
+        // Since we're at y=10 facing RIGHT with Dragon wrap, align to y=9 and hit crate at (11,9):
+        int safety = 0;
+        while (engine.screen() == ScreenId.PLAYING && safety++ < 200) {
+            List<Obstacle> crates = engine.layout().obstacles().stream()
+                    .filter(o -> o.type() == ObstacleType.CRATE).toList();
+            if (crates.isEmpty()) break;
+            Cell target = crates.get(0).cell();
+            Direction dir = steerToward(engine, target, true);
+            engine.handleCommand(toCommand(dir));
+            engine.update();
+        }
+        assertEquals(ScreenId.WORLD_COMPLETE, engine.screen(), "Ice completes under normal rules");
+        engine.handleCommand(InputCommand.CONFIRM);
+        assertEquals(ScreenId.VICTORY, engine.screen(), "Campaign reaches VICTORY without demo shortcuts");
+        assertEquals(9, engine.campaignMissions().completedCount(), "All 9 campaign missions completed");
+    }
+
+    private void hundredSeededGamesSimulation() {
+        int gameCount = 100;
+        int maxTicks = 5_000;
+        int reachedGarden = 0, reachedDesert = 0, reachedIce = 0;
+        int reachedHatchling = 0, reachedViper = 0, reachedPython = 0, reachedDragon = 0;
+        int victories = 0, gameOvers = 0, hitTickLimit = 0;
+        int totalCrateSmashes = 0;
+        Map<PowerUpType, Integer> powerUpCounts = new EnumMap<>(PowerUpType.class);
+        for (PowerUpType t : PowerUpType.values()) powerUpCounts.put(t, 0);
+
+        for (int seed = 1; seed <= gameCount; seed++) {
+            final int currentSeed = seed;
+            int[] smashes = {0};
+            GameEngine engine = new GameEngine(
+                    List.of(new GardenFactory(), new DesertFactory(), new IceFactory()),
+                    new Random(seed * 9973L),
+                    0,
+                    false,
+                    ignored -> {},
+                    msg -> {
+                        if (msg.startsWith("Crate smashed")) smashes[0]++;
+                        if (msg.startsWith("Power-up collected: ")) {
+                            String name = msg.substring("Power-up collected: ".length());
+                            for (PowerUpType t : PowerUpType.values()) {
+                                if (t.displayName().equals(name)) {
+                                    powerUpCounts.put(t, powerUpCounts.get(t) + 1);
+                                }
+                            }
+                        }
+                    });
+
+            boolean sawDesert = false, sawIce = false;
+            boolean sawViper = false, sawPython = false, sawDragon = false;
+            reachedGarden++;
+            reachedHatchling++;
+
+            engine.handleCommand(InputCommand.CONFIRM);
+            int tick = 0;
+            while (tick < maxTicks && engine.screen() != ScreenId.GAME_OVER && engine.screen() != ScreenId.VICTORY) {
+                tick++;
+                if (engine.screen() == ScreenId.WORLD_COMPLETE) {
+                    engine.handleCommand(InputCommand.CONFIRM);
+                    continue;
+                }
+                Direction move = chooseAutopilotDirection(engine);
+                engine.handleCommand(toCommand(move));
+                try {
+                    engine.update();
+                } catch (Throwable ex) {
+                    throw new AssertionError("Simulation exception at seed=" + currentSeed + " tick=" + tick + ": " + ex);
+                }
+
+                // Invariants after every tick
+                if (engine.snake().length() < 3) {
+                    throw new AssertionError("Length < 3 at seed=" + currentSeed + " tick=" + tick);
+                }
+                if (engine.scoreBoard().score() < 0) {
+                    throw new AssertionError("Score < 0 at seed=" + currentSeed + " tick=" + tick);
+                }
+                for (Apple a : engine.apples()) {
+                    if (!engine.layout().inBounds(a.cell()) || engine.layout().hasObstacle(a.cell())
+                            || engine.snake().occupies(a.cell())) {
+                        throw new AssertionError("Apple invariant violated at seed=" + currentSeed + " tick=" + tick + " cell=" + a.cell());
+                    }
+                }
+                PowerUp p = engine.powerUp();
+                if (p != null && (!engine.layout().inBounds(p.cell()) || engine.layout().hasObstacle(p.cell())
+                        || engine.snake().occupies(p.cell()))) {
+                    throw new AssertionError("PowerUp invariant violated at seed=" + currentSeed + " tick=" + tick + " cell=" + p.cell());
+                }
+
+                if ("Desert".equals(engine.worldName())) sawDesert = true;
+                if ("Ice".equals(engine.worldName())) sawIce = true;
+                String st = engine.stage().name();
+                if ("Viper".equals(st)) sawViper = true;
+                if ("Python".equals(st)) sawPython = true;
+                if ("Dragon".equals(st)) sawDragon = true;
+            }
+
+            if (sawDesert) reachedDesert++;
+            if (sawIce) reachedIce++;
+            if (sawViper) reachedViper++;
+            if (sawPython) reachedPython++;
+            if (sawDragon) reachedDragon++;
+            totalCrateSmashes += smashes[0];
+
+            if (engine.screen() == ScreenId.VICTORY) victories++;
+            else if (engine.screen() == ScreenId.GAME_OVER) gameOvers++;
+            else hitTickLimit++;
+        }
+
+        System.out.printf("  [SIM 100] Worlds: Garden=%d, Desert=%d, Ice=%d%n", reachedGarden, reachedDesert, reachedIce);
+        System.out.printf("  [SIM 100] Stages: Hatchling=%d, Viper=%d, Python=%d, Dragon=%d%n",
+                reachedHatchling, reachedViper, reachedPython, reachedDragon);
+        System.out.printf("  [SIM 100] Endings: Victory=%d, GameOver=%d, TickLimit=%d%n",
+                victories, gameOvers, hitTickLimit);
+        System.out.printf("  [SIM 100] PowerUps=%s, CrateSmashes=%d%n", powerUpCounts, totalCrateSmashes);
+    }
+
+    private void seededRunsPerWorldAndDragonInvariants() {
+        List<WorldFactory> starts = List.of(new DesertFactory(), new IceFactory());
+        for (WorldFactory factory : starts) {
+            for (int seed = 1; seed <= 10; seed++) {
+                GameEngine engine = new GameEngine(List.of(factory), new Random(seed * 313L), 0, true);
+                engine.handleCommand(InputCommand.CONFIRM);
+                if (factory instanceof IceFactory) {
+                    engine.handleCommand(InputCommand.DEMO_STAGE_DRAGON);
+                }
+                for (int tick = 1; tick <= 500 && engine.screen() == ScreenId.PLAYING; tick++) {
+                    engine.handleCommand(toCommand(chooseAutopilotDirection(engine)));
+                    engine.update();
+                    assertTrue(engine.snake().length() >= 3,
+                            factory.worldName() + " seed=" + seed + " tick=" + tick + " length < 3");
+                    assertTrue(engine.scoreBoard().score() >= 0,
+                            factory.worldName() + " seed=" + seed + " tick=" + tick + " score < 0");
+                }
+            }
+        }
+    }
+
+    private Direction chooseAutopilotDirection(GameEngine engine) {
+        Cell target = engine.apples().stream()
+                .filter(a -> a.type().countsAsMissionApple())
+                .map(Apple::cell)
+                .findFirst()
+                .orElse(null);
+        return steerToward(engine, target, false);
+    }
+
+    private Direction steerToward(GameEngine engine, Cell target, boolean allowCrateSmash) {
+        CollisionResolver resolver = new CollisionResolver();
+        Direction facing = engine.snake().facing();
+        Direction best = facing;
+        int bestScore = Integer.MAX_VALUE;
+        for (Direction d : Direction.values()) {
+            if (d.isOpposite(facing)) continue;
+            Result r = resolver.resolve(
+                    engine.snake(), d, engine.layout(),
+                    engine.stage().canWrap(), engine.stage().canSmash(),
+                    engine.abilities().canPassObstacles(), engine.abilities().canPassSelf());
+            boolean safe = !r.resolution().isFatal()
+                    && (allowCrateSmash || r.resolution() != Resolution.SMASH_CRATE);
+            if (!safe) continue;
+            int dist = (target == null) ? 0 : r.nextHead().manhattanDistance(target);
+            if (dist < bestScore) {
+                bestScore = dist;
+                best = d;
+            }
+        }
+        return best;
+    }
+
+    private InputCommand toCommand(Direction d) {
+        return switch (d) {
+            case UP -> InputCommand.UP;
+            case DOWN -> InputCommand.DOWN;
+            case LEFT -> InputCommand.LEFT;
+            case RIGHT -> InputCommand.RIGHT;
+        };
     }
 
     /** Minimal placeholder GameContext for testing GameState before GameEngine exists. */

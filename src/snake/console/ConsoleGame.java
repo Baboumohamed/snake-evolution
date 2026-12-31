@@ -45,7 +45,12 @@ public final class ConsoleGame {
         render();
 
         String line;
+        boolean firstLine = true;
         while ((line = in.readLine()) != null) {
+            if (firstLine) {
+                line = line.replace("\uFEFF", "");
+            }
+            firstLine = false;
             String cmd = line.trim().toLowerCase();
             if ("q".equals(cmd)) {
                 out.println("Goodbye.");

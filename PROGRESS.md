@@ -15,5 +15,5 @@ Academic Year: 2026–2027
 - [x] **Phase 6:** Decorator power-ups (`snake.decorator`) + `GameEngine` (exact 14-step tick, real `GameContext`, pause/transition/mission/restart/shield-grace tests verified against real `GameEngine`).
 - [x] **Phase 7:** Swing interface (`snake.ui`) and `Main.java` with `--demo` support.
 - [x] **Phase 8:** Console mode (`--console`), logging (`logs/game.log`), and high score store (`HighScoreStore`).
-- [ ] **Phase 9:** Full tests and 100-game simulation, balancing.
+- [x] **Phase 9:** Full tests, 100-game seeded simulation, normal-rules campaign-to-Victory test, BOM handling, and log verification.
 - [ ] **Phase 10:** Documentation and final cleanup.
