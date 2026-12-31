@@ -1,0 +1,15 @@
+# Build output
+bin/
+out/
+*.class
+
+# Runtime data
+logs/
+highscore.txt
+
+# IDE and OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
