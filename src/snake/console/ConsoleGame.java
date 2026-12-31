@@ -15,6 +15,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
@@ -27,7 +28,7 @@ public final class ConsoleGame {
     private final PrintStream out;
 
     public ConsoleGame(GameEngine engine) {
-        this(engine, new BufferedReader(new InputStreamReader(System.in)), System.out);
+        this(engine, new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), System.out);
     }
 
     public ConsoleGame(GameEngine engine, BufferedReader in, PrintStream out) {
@@ -47,8 +48,8 @@ public final class ConsoleGame {
         String line;
         boolean firstLine = true;
         while ((line = in.readLine()) != null) {
-            if (firstLine) {
-                line = line.replace("\uFEFF", "");
+            if (firstLine && line.startsWith("\uFEFF")) {
+                line = line.substring(1);
             }
             firstLine = false;
             String cmd = line.trim().toLowerCase();
