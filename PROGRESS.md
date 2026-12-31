@@ -6,7 +6,7 @@ Academic Year: 2026–2027
 
 ## Phases
 - [x] **Phase 1:** Project skeleton, `.gitignore`, `PROGRESS.md`, `snake.model` classes.
-- [ ] **Phase 2:** Movement, collisions, apples, `Spawner`, `ScoreBoard`, tests.
+- [x] **Phase 2:** Movement, collisions, apples, `Spawner`, `ScoreBoard`, tests.
 - [ ] **Phase 3:** State pattern (`snake.state.game`, `snake.state.stage`).
 - [ ] **Phase 4:** Abstract Factory (`snake.factory`).
 - [ ] **Phase 5:** Composite missions (`snake.mission`).
