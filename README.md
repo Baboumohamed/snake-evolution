@@ -1,10 +1,22 @@
 # Snake Evolution
 
+![Java 17+](https://img.shields.io/badge/Java-17%2B-ED8B00?logo=openjdk&logoColor=white)
+![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![Design Patterns](https://img.shields.io/badge/design%20patterns-4%20GoF-blue)
+![UI](https://img.shields.io/badge/UI-Swing%20%26%20Console-555555)
+![Tests](https://img.shields.io/badge/tests-42%20passing-brightgreen)
+
 A Java 17 arcade game built with zero external libraries (Swing/Java2D and `java.util.logging`) showcasing four GoF design patterns for the Design Patterns course (ING-INF, 2026–2027).
 
 ## Screenshots
 
-No screenshot files are currently present in `docs/images/`. Capture and place images there (for example: main menu, Garden, Desert, Ice, Dragon stage) to display a main screenshot and gallery here.
+![Snake Evolution main menu](docs/images/menu.png)
+
+| Garden (World 1) | Desert (World 2) |
+|---|---|
+| ![Garden world](docs/images/garden.png) | ![Desert world](docs/images/desert.png) |
+| **Ice (World 3)** | **Dragon Stage** |
+| ![Ice world](docs/images/ice.png) | ![Dragon stage](docs/images/dragon.png) |
 
 ## Features
 
