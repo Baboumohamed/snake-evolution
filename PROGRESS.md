@@ -16,4 +16,4 @@ Academic Year: 2026–2027
 - [x] **Phase 7:** Swing interface (`snake.ui`) and `Main.java` with `--demo` support.
 - [x] **Phase 8:** Console mode (`--console`), logging (`logs/game.log`), and high score store (`HighScoreStore`).
 - [x] **Phase 9:** Full tests, 100-game seeded simulation, normal-rules campaign-to-Victory test, BOM handling, and log verification.
-- [ ] **Phase 10:** Documentation and final cleanup.
+- [x] **Phase 10:** Documentation (`README.md`, `docs/PATTERNS.md`, `docs/UML.md`, `docs/VIDEO_SCRIPT.md`) and final Section 14 audit.
