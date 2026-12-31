@@ -1,9 +1,11 @@
 package snake.factory;
 
+import snake.mission.Mission;
 import snake.mission.MissionGroup;
 import snake.model.Apple;
 import snake.model.AppleType;
 import snake.model.Cell;
+import snake.model.GameEvent;
 import snake.model.LevelLayout;
 import snake.model.Obstacle;
 import snake.model.ObstacleType;
@@ -77,8 +79,15 @@ public final class IceFactory implements WorldFactory {
 
     @Override
     public MissionGroup createMissions() {
-        // Placeholder until Phase 5 adds the Composite Mission tree.
-        return new MissionGroup("Ice");
+        return new MissionGroup("Ice")
+                .add(Mission.counter("Eat 15 apples", 15,
+                        e -> (e instanceof GameEvent.AppleEaten a && a.type().countsAsMissionApple()) ? 1 : 0))
+                .add(Mission.counter("Collect 3 power-ups", 3,
+                        e -> e instanceof GameEvent.PowerUpCollected ? 1 : 0))
+                .add(Mission.counter("Smash 2 crates", 2,
+                        e -> e instanceof GameEvent.CrateSmashed ? 1 : 0))
+                .add(Mission.threshold("Reach Dragon stage", 1,
+                        e -> (e instanceof GameEvent.StageChanged s && "Dragon".equals(s.stageName())) ? 1 : 0));
     }
 
     @Override

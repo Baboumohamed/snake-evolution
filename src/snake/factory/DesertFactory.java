@@ -1,9 +1,11 @@
 package snake.factory;
 
+import snake.mission.Mission;
 import snake.mission.MissionGroup;
 import snake.model.Apple;
 import snake.model.AppleType;
 import snake.model.Cell;
+import snake.model.GameEvent;
 import snake.model.LevelLayout;
 import snake.model.Obstacle;
 import snake.model.ObstacleType;
@@ -64,8 +66,12 @@ public final class DesertFactory implements WorldFactory {
 
     @Override
     public MissionGroup createMissions() {
-        // Placeholder until Phase 5 adds the Composite Mission tree.
-        return new MissionGroup("Desert");
+        return new MissionGroup("Desert")
+                .add(Mission.counter("Eat 12 apples", 12,
+                        e -> (e instanceof GameEvent.AppleEaten a && a.type().countsAsMissionApple()) ? 1 : 0))
+                .add(Mission.counter("Eat 3 golden apples", 3,
+                        e -> (e instanceof GameEvent.AppleEaten a && a.type() == AppleType.GOLDEN) ? 1 : 0))
+                .add(Mission.durationSeconds("Survive 60 s", 60));
     }
 
     @Override

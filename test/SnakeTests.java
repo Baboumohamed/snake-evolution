@@ -7,10 +7,13 @@ import snake.factory.DesertFactory;
 import snake.factory.GardenFactory;
 import snake.factory.IceFactory;
 import snake.factory.WorldFactory;
+import snake.mission.MissionComponent;
+import snake.mission.MissionGroup;
 import snake.model.Apple;
 import snake.model.AppleType;
 import snake.model.Cell;
 import snake.model.Direction;
+import snake.model.GameEvent;
 import snake.model.InputCommand;
 import snake.model.LevelLayout;
 import snake.model.Obstacle;
@@ -80,6 +83,13 @@ public final class SnakeTests {
         test("gardenFactoryMatchesSpec", this::gardenFactoryMatchesSpec);
         test("desertFactoryMatchesSpec", this::desertFactoryMatchesSpec);
         test("iceFactoryMatchesSpec", this::iceFactoryMatchesSpec);
+        test("missionListsAndTargetsPerWorld", this::missionListsAndTargetsPerWorld);
+        test("goldenCountsForEatApplesRottenDoesNot", this::goldenCountsForEatApplesRottenDoesNot);
+        test("survive60sUsesGameTimeOnly", this::survive60sUsesGameTimeOnly);
+        test("missionRewardPaidExactlyOnce", this::missionRewardPaidExactlyOnce);
+        test("alreadySatisfiedDragonMissionCompletesOnStart", this::alreadySatisfiedDragonMissionCompletesOnStart);
+        test("emptyMissionGroupNeverComplete", this::emptyMissionGroupNeverComplete);
+        test("worldRestartResetsMissionsAndScorePreventsFarming", this::worldRestartResetsMissionsAndScorePreventsFarming);
     }
 
     private void test(String name, Runnable body) {
@@ -514,6 +524,119 @@ public final class SnakeTests {
             assertFalse(startSnake.occupies(obstacle.cell()),
                     expectedName + " obstacle overlaps start snake: " + obstacle.cell());
         }
+    }
+
+    private void missionListsAndTargetsPerWorld() {
+        MissionGroup garden = new GardenFactory().createMissions();
+        assertEquals(2, garden.totalCount(), "Garden has 2 missions");
+        assertEquals(List.of("Eat 8 apples", "Reach length 10"), childTitles(garden), "Garden mission titles");
+        assertEquals(List.of("0/8", "0/10"), childProgress(garden), "Garden mission targets");
+
+        MissionGroup desert = new DesertFactory().createMissions();
+        assertEquals(3, desert.totalCount(), "Desert has 3 missions");
+        assertEquals(List.of("Eat 12 apples", "Eat 3 golden apples", "Survive 60 s"),
+                childTitles(desert), "Desert mission titles");
+        assertEquals(List.of("0/12", "0/3", "0/60s"), childProgress(desert), "Desert mission targets");
+
+        MissionGroup ice = new IceFactory().createMissions();
+        assertEquals(4, ice.totalCount(), "Ice has 4 missions");
+        assertEquals(List.of("Eat 15 apples", "Collect 3 power-ups", "Smash 2 crates", "Reach Dragon stage"),
+                childTitles(ice), "Ice mission titles");
+        assertEquals(List.of("0/15", "0/3", "0/2", "0/1"), childProgress(ice), "Ice mission targets");
+
+        MissionGroup campaign = new MissionGroup("Campaign").add(garden).add(desert).add(ice);
+        assertEquals(9, campaign.totalCount(), "Campaign aggregates 9 total leaf missions");
+        assertEquals(0, campaign.completedCount(), "No mission completed initially");
+        assertFalse(campaign.isComplete(), "Campaign is not complete initially");
+    }
+
+    private void goldenCountsForEatApplesRottenDoesNot() {
+        MissionGroup garden = new GardenFactory().createMissions();
+        garden.onEvent(new GameEvent.AppleEaten(AppleType.RED));
+        garden.onEvent(new GameEvent.AppleEaten(AppleType.GOLDEN));
+        garden.onEvent(new GameEvent.AppleEaten(AppleType.ROTTEN));
+        garden.onEvent(new GameEvent.AppleEaten(AppleType.ROTTEN));
+
+        MissionComponent eatApples = garden.children().get(0);
+        assertEquals("2/8", eatApples.progressText(), "Red and golden count; rotten apples do not");
+        assertFalse(eatApples.isComplete(), "2/8 is not complete");
+    }
+
+    private void survive60sUsesGameTimeOnly() {
+        MissionGroup desert = new DesertFactory().createMissions();
+        MissionComponent survive = desert.children().get(2);
+
+        desert.onEvent(new GameEvent.TimeElapsed(30_000L));
+        assertEquals("30/60s", survive.progressText(), "Halfway after 30 s of game time");
+        assertFalse(survive.isComplete(), "Not complete at 30 s");
+
+        // Zero elapsed time (like paused ticks) must not advance survival mission
+        desert.onEvent(new GameEvent.TimeElapsed(0L));
+        assertEquals("30/60s", survive.progressText(), "Zero elapsed time leaves progress unchanged");
+
+        desert.onEvent(new GameEvent.TimeElapsed(30_000L));
+        assertEquals("60/60s", survive.progressText(), "Reaches 60 s after another 30 s of game time");
+        assertTrue(survive.isComplete(), "Survive 60 s completes at 60 s of game time");
+    }
+
+    private void missionRewardPaidExactlyOnce() {
+        MissionGroup garden = new GardenFactory().createMissions();
+        for (int i = 0; i < 8; i++) {
+            garden.onEvent(new GameEvent.AppleEaten(AppleType.RED));
+        }
+        assertEquals(50, garden.drainPendingRewardPoints(), "First drain pays +50 reward");
+        assertEquals(0, garden.drainPendingRewardPoints(), "Second drain must pay 0");
+
+        // Further matching events must not trigger a second reward
+        garden.onEvent(new GameEvent.AppleEaten(AppleType.GOLDEN));
+        assertEquals(0, garden.drainPendingRewardPoints(), "Completed mission never pays twice");
+    }
+
+    private void alreadySatisfiedDragonMissionCompletesOnStart() {
+        MissionGroup ice = new IceFactory().createMissions();
+        ice.onEvent(new GameEvent.StageChanged("Dragon"));
+
+        MissionComponent dragonMission = ice.children().get(3);
+        assertTrue(dragonMission.isComplete(), "Dragon mission completes immediately on start if already Dragon");
+        assertEquals(1, ice.completedCount(), "1 of 4 Ice missions already complete");
+        assertEquals(50, ice.drainPendingRewardPoints(), "Already-satisfied mission pays +50 once");
+        assertEquals(0, ice.drainPendingRewardPoints(), "Does not pay again");
+    }
+
+    private void emptyMissionGroupNeverComplete() {
+        MissionGroup empty = new MissionGroup("Empty");
+        assertFalse(empty.isComplete(), "Empty group must never be complete");
+        assertEquals(0, empty.completedCount(), "Empty group has 0 completed");
+        assertEquals(0, empty.totalCount(), "Empty group has 0 total");
+        assertEquals(0, empty.drainPendingRewardPoints(), "Empty group pays 0 reward");
+    }
+
+    private void worldRestartResetsMissionsAndScorePreventsFarming() {
+        WorldFactory gardenFactory = new GardenFactory();
+        ScoreBoard scoreBoard = new ScoreBoard(0);
+        scoreBoard.addPoints(100);
+        scoreBoard.saveCheckpoint(); // saved at world start
+
+        MissionGroup firstAttempt = gardenFactory.createMissions();
+        firstAttempt.onEvent(new GameEvent.LengthChanged(10));
+        scoreBoard.addPoints(firstAttempt.drainPendingRewardPoints());
+        assertEquals(1, firstAttempt.completedCount(), "1 mission completed on first attempt");
+        assertEquals(150, scoreBoard.score(), "Score includes +50 mission reward");
+
+        // Player dies and restarts world: restore checkpoint and rebuild mission group
+        scoreBoard.restoreCheckpoint();
+        MissionGroup restartedAttempt = gardenFactory.createMissions();
+        assertEquals(100, scoreBoard.score(), "Restart restores saved score (no reward farming)");
+        assertEquals(0, restartedAttempt.completedCount(), "Restart resets mission progress");
+        assertFalse(restartedAttempt.isComplete(), "Restarted mission group is incomplete");
+    }
+
+    private List<String> childTitles(MissionComponent group) {
+        return group.children().stream().map(MissionComponent::title).toList();
+    }
+
+    private List<String> childProgress(MissionComponent group) {
+        return group.children().stream().map(MissionComponent::progressText).toList();
     }
 
     /** Minimal placeholder GameContext for testing GameState before GameEngine exists. */

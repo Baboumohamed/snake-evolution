@@ -11,8 +11,7 @@ Academic Year: 2026–2027
   - *Temporary placeholder:* `StubContext` inside `test/SnakeTests.java` stands in for `GameEngine`.
   - *Follow-up required:* Pause and state transition tests must be rerun against the real `GameEngine` once it exists.
 - [x] **Phase 4:** Abstract Factory (`snake.factory`).
-  - *Temporary placeholder:* Minimal `snake.mission.MissionGroup` placeholder so `WorldFactory.createMissions()` compiles; replaced by the full Composite tree in Phase 5.
-- [ ] **Phase 5:** Composite missions (`snake.mission`).
+- [x] **Phase 5:** Composite missions (`snake.mission`: `MissionComponent`, `Mission`, `MissionGroup`), wired into all three factories.
 - [ ] **Phase 6:** Decorator power-ups (`snake.decorator`).
 - [ ] **Phase 7:** Swing interface (`snake.ui`).
 - [ ] **Phase 8:** Console mode, logging, high score.
